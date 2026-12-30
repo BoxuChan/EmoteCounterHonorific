@@ -28,6 +28,10 @@ public class EmoteConfig
     public EmoteDirection Direction { get; set; } = EmoteDirection.Receiving;
 
     public HashSet<ulong> CharacterIds { get; set; } = [];
+    
+    public CounterSource CounterSource { get; set; } = CounterSource.Character;
+
+    public string CounterGroupId { get; set; } = string.Empty;
 
     public EmoteConfig Clone() => (EmoteConfig)MemberwiseClone();
 }

@@ -27,6 +27,7 @@ public class ConfigWindow : Window
     private Config Config { get; init; }
     private EmoteCounterSynchronizer EmoteCounterSynchronizer { get; init; }
     private IPlayerState PlayerState { get; init; }
+    private EmoteCounterIpc EmoteCounterIpc { get; init; }
     private IDalamudPluginInterface PluginInterface { get; init; }
     private IPluginLog PluginLog { get; init; }
 
@@ -45,6 +46,7 @@ public class ConfigWindow : Window
         PlayerState = playerState;
         EmoteCounterSynchronizer = emoteCounterSynchronizer;
         PluginInterface = pluginInterface;
+        EmoteCounterIpc = new(pluginInterface);
         PluginLog = pluginLog;
 
         CommandsByEmoteId = emoteSheet.Where(s => s.TextCommand.IsValid).ToDictionary(s => Convert.ToUInt16(s.RowId), s => {
@@ -239,6 +241,8 @@ public class ConfigWindow : Window
                             }
 
 
+                            DrawCounterSource(baseId, emoteConfig);
+
                             var titleTemplate = emoteConfig.TitleTemplate;
                             if (ImGui.InputTextMultiline($"Title Template (scriban)###{baseId}TitleTemplate", ref titleTemplate, ushort.MaxValue))
                             {
@@ -261,6 +265,40 @@ public class ConfigWindow : Window
         }
     }
 
+
+    private void DrawCounterSource(string baseId, EmoteConfig emoteConfig) {
+        if (emoteConfig.Direction != EmoteDirection.Receiving) {
+            ImGui.TextDisabled("Counter Source: Character (EmoteCounter only counts received emotes)");
+            return;
+        }
+
+        var groups = EmoteCounterIpc.TryGetGroups();
+        var labels = new List<string> { "Character", "Global (All Characters)" };
+        labels.AddRange((groups ?? []).Select(g => $"Group: {g.Name}"));
+
+        var selected = emoteConfig.CounterSource switch {
+            CounterSource.Global => 1,
+            CounterSource.Group => groups?.FindIndex(g => g.Id == emoteConfig.CounterGroupId) is int i && i >= 0 ? i + 2 : -1,
+            _ => 0,
+        };
+
+        if (ImGui.Combo($"Counter Source###{baseId}CounterSource", ref selected, [.. labels], labels.Count)) {
+            emoteConfig.CounterSource = selected == 0 ? CounterSource.Character : selected == 1 ? CounterSource.Global : CounterSource.Group;
+            emoteConfig.CounterGroupId = selected >= 2 ? groups![selected - 2].Id : string.Empty;
+            
+            SaveConfig();
+        }
+
+        if (emoteConfig.CounterSource == CounterSource.Character) {
+            return;
+        }
+
+        if (groups == null) {
+            ImGui.TextColored(ImGuiColors.DalamudRed, "EmoteCounter isn't loaded or needs updating");
+        } else if (selected < 0) {
+            ImGui.TextColored(ImGuiColors.DalamudRed, "The selected group no longer exists");
+        }
+    }
 
     private void DrawSettings(string baseId, TitleDataConfig titleDataConfig)
     {

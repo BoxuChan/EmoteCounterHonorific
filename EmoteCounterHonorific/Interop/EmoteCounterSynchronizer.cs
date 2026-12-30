@@ -13,7 +13,7 @@ namespace EmoteCounterHonorific.Interop;
 
 public class EmoteCounterSynchronizer(IDalamudPluginInterface pluginInterface, IPluginLog pluginLog)
 {
-    private static readonly Dictionary<string, HashSet<ushort>> EMOTE_NAME_TO_IDS = new()
+    internal static readonly Dictionary<string, HashSet<ushort>> EMOTE_NAME_TO_IDS = new()
     {
         { "Pet", [105] },
         { "Dote", [146, 147] },
@@ -30,8 +30,6 @@ public class EmoteCounterSynchronizer(IDalamudPluginInterface pluginInterface, I
         parsed = null;
 
         var pluginConfigsDirectory = Path.GetFullPath(Path.Combine(PluginInterface.GetPluginConfigDirectory(), ".."));
-
-        // %appdata%\xivlauncher\pluginConfigs\EmoteCounter.json
         var emoteCounterConfigPath = Path.Combine(pluginConfigsDirectory, "EmoteCounter.json");
 
         if (!Path.Exists(emoteCounterConfigPath))
@@ -76,7 +74,6 @@ public class EmoteCounterSynchronizer(IDalamudPluginInterface pluginInterface, I
                         totalCounter += internalCounter;
                     }
 
-                    // Update the count of the first emote only since emotecounter doesn't differentiate
                     if (i > 0) continue;
 
                     PluginLog.Verbose($"Using temporary total count {internalCounter} for {key}");

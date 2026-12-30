@@ -17,6 +17,7 @@ namespace EmoteCounterHonorific;
 public class Updater : IDisposable
 {
     private Config Config { get; init; }
+    private EmoteCounterIpc EmoteCounterIpc { get; init; }
     private EmoteHook EmoteHook { get; init; }
     private IFramework Framework { get; init; }
     private IObjectTable ObjectTable { get; init; }
@@ -36,6 +37,7 @@ public class Updater : IDisposable
     {
         ClearCharacterTitle = clearCharacterTitle;
         Config = config;
+        EmoteCounterIpc = new(pluginInterface);
         EmoteHook = emoteHook;
         Framework = framework;
         ObjectTable = objectTable;
@@ -113,47 +115,58 @@ public class Updater : IDisposable
         return false;
     }
 
-    private void OnEmote(ulong instigatorAddr, ushort emoteId, ulong targetId)
-    {
-        if (Config.Enabled && TryUpdateCounters(instigatorAddr, emoteId, targetId, out var emoteConfig, out var totalCount, out var sessionCount, out var recentCounter) && emoteConfig != null && emoteConfig.TitleDataConfig != null)
-        {
-            var parsedTemplate = Template.Parse(emoteConfig.TitleTemplate);
+    private void OnEmote(ulong instigatorAddr, ushort emoteId, ulong targetId) {
+        if (Config.Enabled && TryUpdateCounters(instigatorAddr, emoteId, targetId, out var emoteConfig, out var totalCount, out var sessionCount, out var recentCounter) && emoteConfig.TitleDataConfig != null) {
+            var comboCount = recentCounter.Get();
 
-            if (parsedTemplate.HasErrors)
-            {
-                PluginLog.Error($"Failed to parse scriban title template ({parsedTemplate.Messages})");
+            if (emoteConfig.CounterSource == CounterSource.Character || emoteConfig.Direction != EmoteDirection.Receiving) {
+                UpdateTitle(emoteConfig, totalCount, sessionCount, comboCount);
                 return;
             }
 
-            try
-            {
-                var title = parsedTemplate.Render(new UpdaterModel()
-                {
-                    TotalCount = totalCount,
-                    SessionCount = sessionCount,
-                    ComboCount = recentCounter.Get()
-                });
-
-                if (title.Length > Constraint.MaxTitleLength)
-                {
-                    PluginLog.Error($"Rendered title [{title}] is above limit of {Constraint.MaxTitleLength} characters, ignoring");
-                    return;
+            _ = Framework.RunOnTick(() => {
+                if (EmoteCounterIpc.TryGetTotal(emoteConfig, out var sharedTotal)) {
+                    UpdateTitle(emoteConfig, sharedTotal, sessionCount, comboCount);
+                } else {
+                    PluginLog.Warning($"No {emoteConfig.CounterSource} total from EmoteCounter for [{emoteConfig.Name}], is it enabled and up to date?");
                 }
+            });
+        }
+    }
 
-                var titleData = emoteConfig.TitleDataConfig.ToTitleData(title, Config.IsHonorificSupporter);
+    private void UpdateTitle(EmoteConfig emoteConfig, uint totalCount, uint sessionCount, uint comboCount) {
+        var parsedTemplate = Template.Parse(emoteConfig.TitleTemplate);
 
-                var serializedData = JsonConvert.SerializeObject(titleData, Formatting.Indented);
-                if (serializedData == null) return;
+        if (parsedTemplate.HasErrors) {
+            PluginLog.Error($"Failed to parse scriban title template ({parsedTemplate.Messages})");
+            return;
+        }
 
-                PluginLog.Debug($"Call Honorific SetCharacterTitle IPC with:\n{serializedData}");
+        try {
+            var title = parsedTemplate.Render(new UpdaterModel() {
+                TotalCount = totalCount,
+                SessionCount = sessionCount,
+                ComboCount = comboCount
+            });
 
-                SetCharacterTitle.InvokeAction(0, serializedData);
-                LastUpdateAt = DateTime.Now;
+            if (title.Length > Constraint.MaxTitleLength) {
+                PluginLog.Error($"Rendered title [{title}] is above limit of {Constraint.MaxTitleLength} characters, ignoring");
+                return;
             }
-            catch (Exception e)
-            {
-                PluginLog.Error($"Failed to update honorific title ({e.Message})");
+
+            var titleData = emoteConfig.TitleDataConfig!.ToTitleData(title, Config.IsHonorificSupporter);
+
+            var serializedData = JsonConvert.SerializeObject(titleData, Formatting.Indented);
+            if (serializedData == null) {
+                return;
             }
+
+            PluginLog.Debug($"Call Honorific SetCharacterTitle IPC with:\n{serializedData}");
+
+            SetCharacterTitle.InvokeAction(0, serializedData);
+            LastUpdateAt = DateTime.Now;
+        } catch (Exception e) {
+            PluginLog.Error($"Failed to update honorific title ({e.Message})");
         }
     }
 
